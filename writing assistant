@@ -1,0 +1,162 @@
+# Combined Streamlit App: Keyword Extractor + Writing Assistant
+# NOTE: This is a standalone Streamlit app. If you have a real Shōnagon/Chūnagon client,
+# configure the imports or set SHONAGON_REAL_CLIENT=True in the environment.
+
+import os
+import streamlit as st
+from typing import List, Any
+
+# Try to import a real Shōnagon client; otherwise use a dummy implementation so the app runs.
+try:
+    from shonagon.api.client import ShonagonClient as RealShonagonClient  # type: ignore
+    REAL_SHONAGON_AVAILABLE = True
+except Exception:
+    REAL_SHONAGON_AVAILABLE = False
+
+
+class DummyResponse:
+    def __init__(self, value: Any):
+        self._value = value
+
+    def extract_keywords(self) -> List[str]:
+        # return a small synthetic list
+        return ["開発", "市場", "ユーザー"]
+
+
+class DummyNaturalLanguage:
+    def search_corpus(self, text: str, corpus: str = "shonagon") -> DummyResponse:
+        # simple heuristic: return top nouns by naive splitting
+        words = [w for w in text.replace("。", " ").replace("、", " ").split() if len(w) > 1]
+        keywords = words[:5] if words else ["開発", "市場"]
+        return DummyResponse(keywords)
+
+    def extract_phrases(self, text: str, corpus: str = "shonagon", n: int = 5) -> List[str]:
+        words = [w for w in text.replace("。", " ").replace("、", " ").split() if len(w) > 1]
+        return words[:n] if words else ["製品開発", "顧客満足"]
+
+
+class DummyShonagonClient:
+    def __init__(self):
+        self.natural_language = DummyNaturalLanguage()
+
+
+# Initialize client (real or dummy)
+USE_REAL = os.environ.get("SHONAGON_REAL_CLIENT", "0") == "1" and REAL_SHONAGON_AVAILABLE
+if USE_REAL:
+    client = RealShonagonClient()
+else:
+    client = DummyShonagonClient()
+
+
+# Streamlit UI
+st.set_page_config(page_title="Keyword Extractor + Writing Assistant", layout="wide")
+st.title("🔍✍️ Keyword Extractor + Writing Assistant App")
+
+# Sidebar options
+st.sidebar.title("Options")
+mode = st.sidebar.radio("Choose a tool", ["Keyword Extractor", "Writing Assistant"])
+
+####################################
+# 1️⃣ Keyword Extraction Tool
+####################################
+if mode == "Keyword Extractor":
+    st.header("🔍 Automatic Keyword Extractor")
+    text_input = st.text_area("Enter your text:", height=300)
+    top_n = st.sidebar.slider("Top N keywords", 3, 50, 10)
+
+    if st.button("Extract Keywords"):
+        if text_input.strip():
+            # Call client.search_corpus (dummy or real) and then extract keywords
+            try:
+                base_query = client.natural_language.search_corpus(text=text_input, corpus="shonagon")
+                extracted_words = base_query.extract_keywords()
+            except Exception as e:
+                st.error(f"Error calling Shōnagon client: {e}")
+                extracted_words = []
+
+            # Display results
+            st.subheader("Extracted Keywords:")
+            if extracted_words:
+                for i, w in enumerate(extracted_words[:top_n], start=1):
+                    st.markdown(f"{i}. **{w}**")
+            else:
+                st.info("No keywords found.")
+        else:
+            st.warning("Please enter some text to analyze.")
+
+####################################
+# 2️⃣ Writing Assistant Tool
+####################################
+if mode == "Writing Assistant":
+    st.header("✍️ Writing Assistant (Shōnagon + Chunagon)")
+    user_prompt = st.text_area("Enter what you want help writing:", height=300)
+    tone = st.selectbox("Target tone for rewrite", ["Keep same", "Polite (敬語)", "Casual", "Academic/Formal", "Simpler Japanese (やさしい日本語)"])
+    show_examples = st.checkbox("Show example sentences (Chūnagon) — uses dummy examples if not configured")
+
+    if st.button("Generate Writing Help"):
+        if user_prompt.strip():
+            # Step 1: Extract key phrases using Shonagon
+            try:
+                extraction = client.natural_language.extract_phrases(text=user_prompt, corpus="shonagon", n=5)
+            except Exception as e:
+                st.error(f"Error extracting phrases: {e}")
+                extraction = []
+
+            st.write("### Key Phrases Found:")
+            st.write(extraction)
+
+            # Step 2: Generate a rewrite suggestion (placeholder logic)
+            # In production, replace this with calls to an LLM or rule-based rewriter.
+            if tone == "Keep same":
+                suggested = user_prompt
+            elif tone == "Polite (敬語)":
+                suggested = f"(敬語版の例) {user_prompt}"
+            elif tone == "Casual":
+                suggested = f"(カジュアル版の例) {user_prompt}"
+            elif tone == "Academic/Formal":
+                suggested = f"(論文調の例) {user_prompt}"
+            else:
+                suggested = f"(やさしい日本語) {user_prompt}"
+
+            st.subheader("Suggested Writing:")
+            st.text_area("Rewrite suggestion", value=suggested, height=200)
+
+            # Optional: show example sentences (dummy)
+            if show_examples:
+                st.subheader("Example Sentences from Corpus (dummy)")
+                # Dummy examples based on extracted keywords
+                if extraction:
+                    for kw in extraction:
+                        st.markdown(f"- **{kw}**: 「{kw}の例文です。」")
+                else:
+                    st.markdown("- 例: 「新製品の開発が進んでいます。」")
+        else:
+            st.warning("Please enter a prompt.")
+
+
+# -------------------------------
+# Simple test functions (can be run for quick sanity checks outside Streamlit)
+# -------------------------------
+
+def _run_quick_tests():
+    """Run a couple of quick tests for the dummy client behavior."""
+    d = DummyShonagonClient()
+    resp = d.natural_language.search_corpus("新製品の市場調査とユーザー開発")
+    assert isinstance(resp.extract_keywords(), list), "extract_keywords should return a list"
+    phrases = d.natural_language.extract_phrases("これはテストです。文章解析の確認。", n=3)
+    assert isinstance(phrases, list) and len(phrases) <= 3
+    print("Quick tests passed.")
+
+
+if __name__ == "__main__":
+    # If you run this script directly (not as a Streamlit app), perform quick tests.
+    _run_quick_tests()
+
+
+# End of file
+# Tips:
+# - To run the app: `streamlit run <this_file>.py`
+# - To use a real Shōnagon client, install the library and set SHONAGON_REAL_CLIENT=1 in the environment.
+# - If you'd like, I can wire this up to an actual LLM (OpenAI) for high-quality rewrites and
+#   real Chūnagon calls for corpus examples. Please tell me the expected behavior for rewrites
+#   (e.g., strict honorifics, casualness level, length limits, etc.).
